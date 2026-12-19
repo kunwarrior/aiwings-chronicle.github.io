@@ -12,6 +12,7 @@ import Admin from "./pages/Admin.tsx";
 import EventDetail from "./pages/EventDetail.tsx";
 import ResetPassword from "./pages/ResetPassword.tsx";
 import NotFound from "./pages/NotFound.tsx";
+import VerifyCertificate from "./pages/VerifyCertificate.tsx";
 
 const queryClient = new QueryClient();
 
@@ -31,6 +32,8 @@ const App = () => (
             </Route>
             <Route path="/admin" element={<Admin />} />
             <Route path="/reset-password" element={<ResetPassword />} />
+            <Route path="/verify" element={<VerifyCertificate />} />
+            <Route path="/verify/:certId" element={<VerifyCertificate />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>

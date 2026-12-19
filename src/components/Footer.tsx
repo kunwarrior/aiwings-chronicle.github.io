@@ -1,6 +1,7 @@
 import { club } from "@/data/club";
 import aiWingsLogo from "@/assets/aiwings-logo.png";
 import ggctLogo from "@/assets/ggct-logo.png";
+import { Link } from "react-router-dom";
 
 export const Footer = () => {
   return (
@@ -21,6 +22,7 @@ export const Footer = () => {
         <div className="font-mono text-xs text-center md:text-right">
           Built with <span className="text-primary">♥</span> by The AI Wings core team<br />
           <span className="text-muted-foreground/70">Gyan Ganga College of Technology</span>
+          <br /><Link to="/verify" className="text-primary underline-offset-4 hover:underline">Verify Certificate</Link>
         </div>
       </div>
     </footer>

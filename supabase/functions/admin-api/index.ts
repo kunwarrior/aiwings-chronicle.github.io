@@ -1,5 +1,7 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { z } from "npm:zod@3.25.76";
+import { certificateRows } from "./certificates.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -46,6 +48,80 @@ Deno.serve(async (req) => {
     if (action === "verify") return json({ ok: true });
 
     const supabase = createClient(SUPABASE_URL, SERVICE_ROLE);
+
+    if (typeof action === "string" && action.startsWith("certificate-")) {
+      const signature = z.object({ name: z.string().trim().max(100), designation: z.string().trim().max(100), image_url: z.string().max(1000) });
+      const pageSchema = z.object({ event_id: z.string().uuid().optional(), page: z.number().int().min(0).max(10000).default(0) });
+      if (action === "certificate-settings") {
+        if (body.payload === undefined) {
+          const { data, error } = await supabase.from("site_settings").select("value").eq("key", "certificates").maybeSingle();
+          if (error) throw error;
+          return json({ data: data?.value ?? { signatures: [] } });
+        }
+        const parsed = z.object({ signatures: z.array(signature).max(2) }).safeParse(body.payload);
+        if (!parsed.success) return json({ error: "Invalid signature details" }, 400);
+        if (parsed.data.signatures.some(s => s.image_url && !s.image_url.startsWith(`${SUPABASE_URL}/storage/v1/object/public/uploads/`))) return json({ error: "Please upload the signature image" }, 400);
+        const { error } = await supabase.from("site_settings").upsert({ key: "certificates", value: parsed.data, updated_at: new Date().toISOString() }, { onConflict: "key" });
+        if (error) throw error;
+        return json({ data: parsed.data });
+      }
+      if (action === "certificate-upload") {
+        const parsed = z.object({ content: z.string().min(1).max(2800000), mime: z.enum(["image/png", "image/jpeg", "image/webp"]) }).safeParse(body);
+        if (!parsed.success) return json({ error: "Use a PNG, JPEG or WebP signature under 2 MB" }, 400);
+        let bytes: Uint8Array;
+        try { bytes = Uint8Array.from(atob(parsed.data.content), ch => ch.charCodeAt(0)); }
+        catch { return json({ error: "Invalid image" }, 400); }
+        const png = bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71;
+        const jpg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+        const webp = String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
+        if (bytes.length > 2097152 || !(parsed.data.mime === "image/png" ? png : parsed.data.mime === "image/jpeg" ? jpg : webp)) return json({ error: "Invalid signature image" }, 400);
+        const path = `certificate-signatures/${crypto.randomUUID()}.${parsed.data.mime === "image/png" ? "png" : parsed.data.mime === "image/jpeg" ? "jpg" : "webp"}`;
+        const { error } = await supabase.storage.from(BUCKET).upload(path, bytes, { contentType: parsed.data.mime });
+        if (error) throw error;
+        return json({ url: supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl });
+      }
+      if (action === "certificate-roster" || action === "certificate-list") {
+        const parsed = pageSchema.safeParse(body);
+        if (!parsed.success || (action === "certificate-roster" && !parsed.data.event_id)) return json({ error: "Select a valid event" }, 400);
+        const { event_id, page } = parsed.data;
+        const target = action === "certificate-roster" ? "registrations" : "certificates";
+        const columns = target === "registrations" ? "id,full_name,email,created_at,payment_status" : "*";
+        let query = supabase.from(target).select(columns, { count: "exact" }).order("created_at", { ascending: false }).order("id");
+        if (event_id) query = query.eq("event_id", event_id);
+        const { data, error, count } = await query.range(page * 25, page * 25 + 24);
+        if (error) throw error;
+        return json({ data, count });
+      }
+      if (action === "certificate-issue") {
+        const parsed = z.object({ event_id: z.string().uuid(), registration_ids: z.array(z.string().uuid()).min(1).max(200).optional(), achievement_type: z.enum(["Participation", "Winner", "Excellence"]), issued_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(d => !isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d), issued_by: z.string().trim().min(1).max(150) }).safeParse(body);
+        if (!parsed.success) return json({ error: "Check event, achievement, date and issuing authority" }, 400);
+        const input = parsed.data;
+        const { data: event, error: eventError } = await supabase.from("events").select("id,title").eq("id", input.event_id).single();
+        if (eventError || !event) return json({ error: "Event not found" }, 404);
+        let offset = 0, processed = 0;
+        while (true) {
+          let query = supabase.from("registrations").select("id,full_name,email,created_at").eq("event_id", input.event_id).order("id").range(offset, offset + 99);
+          if (input.registration_ids) query = query.in("id", input.registration_ids);
+          const { data: registrations, error } = await query;
+          if (error) throw error;
+          if (!registrations?.length) break;
+          const rows = certificateRows(registrations, event, { achievement_type: input.achievement_type, issued_on: input.issued_on, issued_by: input.issued_by });
+          const { error: insertError } = await supabase.from("certificates").upsert(rows, { onConflict: "certificate_id", ignoreDuplicates: true });
+          if (insertError) throw insertError;
+          processed += registrations.length;
+          offset += registrations.length;
+        }
+        return json({ processed });
+      }
+      if (action === "certificate-revoke") {
+        const parsed = z.object({ id: z.string().uuid() }).safeParse(body);
+        if (!parsed.success) return json({ error: "Invalid certificate" }, 400);
+        const { error } = await supabase.from("certificates").delete().eq("id", parsed.data.id);
+        if (error) throw error;
+        return json({ ok: true });
+      }
+      return json({ error: "Unknown certificate action" }, 400);
+    }
 
     if (action === "cloud-status" || action === "wake") {
       const start = Date.now();

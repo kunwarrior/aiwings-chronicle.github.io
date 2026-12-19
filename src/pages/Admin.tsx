@@ -14,6 +14,7 @@ import { RegistrationsPanel } from "@/components/admin/RegistrationsPanel";
 import { EventsManager } from "@/components/admin/EventsManager";
 import { DashboardPanel } from "@/components/admin/DashboardPanel";
 import { CloudControlPanel } from "@/components/admin/CloudControlPanel";
+import { CertificatesPanel } from "@/components/admin/CertificatesPanel";
 
 const FN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/admin-api`;
 
@@ -274,6 +275,7 @@ const Admin = () => {
             <TabsTrigger value="gallery">Gallery</TabsTrigger>
             <TabsTrigger value="achievements">Achievements</TabsTrigger>
             <TabsTrigger value="registrations">Registrations</TabsTrigger>
+            <TabsTrigger value="certificates">Certificates</TabsTrigger>
             <TabsTrigger value="settings"><SettingsIcon className="h-3.5 w-3.5 mr-1" /> Settings</TabsTrigger>
             <TabsTrigger value="cloud"><Cloud className="h-3.5 w-3.5 mr-1" /> Cloud</TabsTrigger>
           </TabsList>
@@ -392,6 +394,10 @@ const Admin = () => {
 
           <TabsContent value="settings">
             <SiteSettingsPanel password={password} />
+          </TabsContent>
+
+          <TabsContent value="certificates">
+            <CertificatesPanel password={password} />
           </TabsContent>
 
           <TabsContent value="cloud">
